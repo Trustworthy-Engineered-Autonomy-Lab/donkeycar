@@ -26,6 +26,8 @@ class RunLogger:
             'pos_x', 'pos_z',
             'yaw_rate', 'speed', 'cte',
             'accel_x', 'accel_z', 'yaw', 'pitch', 'roll',
+            'pred_next_pos_x', 'pred_next_pos_z',
+            'pred_next_yaw', 'pred_next_speed', 'prediction_dt',
             'anomaly_param', 'anomaly_intensity', 'crashed'
         ])
         self.frame_id = 0
@@ -88,7 +90,9 @@ class RunLogger:
             throttle_cmd, throttle_act,
             steering_delayed, throttle_delayed,
             sim_time, pos_x, pos_z, yaw_rate, speed, cte,
-            accel_x, accel_z, yaw, pitch, roll, hit):
+            accel_x, accel_z, yaw, pitch, roll,
+            pred_next_pos_x, pred_next_pos_z, pred_next_yaw,
+            pred_next_speed, prediction_dt, hit):
         ts = int(time.time() * 1000)
         if sim_time is not None and self.first_sim_time is None:
             self.first_sim_time = sim_time
@@ -120,6 +124,8 @@ class RunLogger:
             pos_x, pos_z,
             yaw_rate, speed, cte,
             accel_x, accel_z, yaw, pitch, roll,
+            pred_next_pos_x, pred_next_pos_z,
+            pred_next_yaw, pred_next_speed, prediction_dt,
             anomaly_param_str, anomaly_intensity_str, 0
         ])
         self.cumulative_cte += abs(cte) if cte else 0.0
