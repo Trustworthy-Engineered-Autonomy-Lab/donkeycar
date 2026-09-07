@@ -149,11 +149,13 @@ class DonkeyGymEnv(object):
                     # expose "hit"; newer Unity telemetry also exposes "contact".
                     contact = self.info.get('contact', self.info.get('hit', 'none'))
                     if contact != 'none':
-                        if collision_start_time is None:
-                            collision_start_time = time.time()
+                        break
+                        # Changed from 3 Second Crash to 1 time
+                        #if collision_start_time is None:
+                        #    collision_start_time = time.time()
                         # Exit if collision has lasted 3+ seconds
-                        if time.time() - collision_start_time >= collision_timeout:
-                            break
+                        #if time.time() - collision_start_time >= collision_timeout:
+                        #    break
                     else:
                         # Reset collision timer if no longer colliding
                         collision_start_time = None
@@ -177,7 +179,9 @@ class DonkeyGymEnv(object):
                 contact = self.info.get('contact', self.info.get('hit', 'none'))
                 print('debug collision', contact)
                 #if self.run_logger and self.info.get('hit', 'none') != 'none':
-                if self.run_logger and collision_start_time and time.time() - collision_start_time >= collision_timeout:
+                # Changed from 3 second crash to a crash on contact.
+                # if self.run_logger and collision_start_time and time.time() - collision_start_time >= collision_timeout:
+                if self.run_logger and contact != 'none':
                     self.run_logger.set_outcome('CRASH')
                 if self.V:
                     self.V.on = False
