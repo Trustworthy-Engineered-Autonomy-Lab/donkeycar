@@ -21,7 +21,7 @@ def is_exe(fpath):
 
 class DonkeyGymEnv(object):
 
-    def __init__(self, sim_path, host="127.0.0.1", port=9091, headless=0, noise="default_noise",env_name="donkey-generated-track-v0", sync="asynchronous", conf={}, record_location=False, record_gyroaccel=False, record_velocity=False, record_lidar=False, record_orientation=False, record_action=False, delay=0, num_drop=0, brightness_coeff=1.0, name="", folder_name='', cmd_latency=0, mass_scale = 1.0, cam_pitch = 0.0, occlusion_fraction = .4, friction_scale = 1.0, drag_force = 0.0, blur_kernel = 7., one_wheel_friction_scale = 1.0, one_wheel_friction_index = -1):
+    def __init__(self, sim_path, host="127.0.0.1", port=9091, headless=0, noise="default_noise",env_name="donkey-generated-track-v0", sync="asynchronous", conf={}, record_location=False, record_gyroaccel=False, record_velocity=False, record_lidar=False, record_orientation=False, record_action=False, delay=0, num_drop=0, brightness_coeff=1.0, name="", folder_name='', cmd_latency=0, mass_scale = 1.0, cam_pitch = 0.0, occlusion_fraction = .4, friction_scale = 1.0, drag_force = 0.0, blur_kernel = 7., one_wheel_friction_scale = 1.0, one_wheel_friction_index = -1, delayed_physics=False):
 
         if sim_path != "remote":
             if not os.path.exists(sim_path):
@@ -47,11 +47,23 @@ class DonkeyGymEnv(object):
         else:
             self.frame = reset_result
         
-        if friction_scale != 1.0 or mass_scale != 1.0 or cam_pitch != 0.0 or drag_force != 0.0 or one_wheel_friction_index != -1:
-            import json as json_lib
-            msg = {"msg_type": "physics_config", "mass_scale": str(mass_scale), "friction_scale": str(friction_scale), "cam_pitch": str(cam_pitch), "drag_force": str(drag_force), "one_wheel_friction_scale": str(one_wheel_friction_scale), "one_wheel_friction_index": str(one_wheel_friction_index),}
-            print("sending physics_config", msg, flush=True)
-            self.env.unwrapped.viewer.handler.blocking_send(msg)
+        # delayed_physics=True holds friction_scale and drag_force at their normal
+        # values until request_physics_onset() is called (see update()). Unity's
+        # physics_config handler resets any field it is not given, so every message
+        # carries the full set of physics values.
+        self.delayed_physics = delayed_physics
+        self.physics_target = dict(mass_scale=mass_scale, friction_scale=friction_scale,
+                                   cam_pitch=cam_pitch, drag_force=drag_force,
+                                   one_wheel_friction_scale=one_wheel_friction_scale,
+                                   one_wheel_friction_index=one_wheel_friction_index)
+        self.physics_onset_pending = False
+        self.physics_onset_info = {}
+        initial = dict(self.physics_target)
+        if delayed_physics:
+            initial.update(friction_scale=1.0, drag_force=0.0)
+        if (initial['friction_scale'] != 1.0 or initial['mass_scale'] != 1.0 or initial['cam_pitch'] != 0.0
+                or initial['drag_force'] != 0.0 or initial['one_wheel_friction_index'] != -1):
+            self._send_physics_config(initial)
 
 
 
@@ -109,6 +121,21 @@ class DonkeyGymEnv(object):
 
         
 
+    def _send_physics_config(self, values):
+        msg = {"msg_type": "physics_config"}
+        msg.update({key: str(value) for key, value in values.items()})
+        print("sending physics_config", msg, flush=True)
+        self.env.unwrapped.viewer.handler.blocking_send(msg)
+
+    def request_physics_onset(self):
+        """Ask update() to apply the delayed friction_scale/drag_force before its next step.
+
+        Safe to call from the vehicle thread: it only sets a flag, so every message
+        to Unity is still sent from the thread that steps the simulator.
+        """
+        if self.delayed_physics and not self.physics_onset_info:
+            self.physics_onset_pending = True
+
     def delay_buffer(self, frame, info):
         now = time.time()
         buffer_tuple = (now, frame, info)
@@ -159,7 +186,15 @@ class DonkeyGymEnv(object):
                     else:
                         # Reset collision timer if no longer colliding
                         collision_start_time = None
-                    
+
+                    if self.physics_onset_pending:
+                        self._send_physics_config(self.physics_target)
+                        self.physics_onset_pending = False
+                        self.physics_onset_info = dict(
+                            physics_sent_step=time_step,
+                            physics_sent_sim_time=self.info.get('sim_time'),
+                            physics_sent_wall_time=time.time())
+
                     controller_data = {
                         'steering_cmd': self.action[0],
                         'throttle_cmd': self.action[1],
