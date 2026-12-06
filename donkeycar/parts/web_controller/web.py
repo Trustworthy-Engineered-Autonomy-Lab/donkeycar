@@ -124,6 +124,7 @@ class LocalWebController(tornado.web.Application):
         self.num_records = 0
         self.wsclients = []
         self.loop = None
+        self._shutdown_requested = False
 
 
         handlers = [
@@ -145,11 +146,20 @@ class LocalWebController(tornado.web.Application):
                     f"drive your car.")
 
     def update(self):
-        """ Start the tornado webserver. """
+        """ Start the web server and release its port when the trial ends. """
         asyncio.set_event_loop(asyncio.new_event_loop())
-        self.listen(self.port)
-        self.loop = IOLoop.instance()
-        self.loop.start()
+        self.loop = IOLoop.current()
+        server = None
+        try:
+            if not self._shutdown_requested:
+                server = self.listen(self.port)
+                self.loop.start()
+        finally:
+            if server is not None:
+                server.stop()
+            self.loop.close(all_fds=True)
+            self.loop = None
+            asyncio.set_event_loop(None)
 
     def update_wsclients(self, data):
         if data:
@@ -221,7 +231,10 @@ class LocalWebController(tornado.web.Application):
         return self.run_threaded(img_arr, num_records, mode, recording)
 
     def shutdown(self):
-        pass
+        self._shutdown_requested = True
+        loop = self.loop
+        if loop is not None:
+            loop.add_callback(loop.stop)
 
 
 class DriveAPI(RequestHandler):
